@@ -1,0 +1,177 @@
+import pandas as pd
+import numpy as np
+from scipy.stats import zscore
+
+df = pd.read_excel('psychological_state_dataset.csv.xlsx')
+
+edu_map = {"Highschool": 0 , "Undergraduate": 1, "Postgraduate": 2}
+df["Educational Level"] = df["Educational Level"].map(edu_map)
+
+psycho_map = {"Stressed" : 0 , "Anxious" : 1, "Relaxed" : 2 , "Focused" : 3}
+df["Psychological State"] = df["Psychological State"].map(psycho_map)
+
+mood_map = {"Anxious" : 0 , "Sad" : 1 , "Neutral" : 2 , "Happy" : 3}
+df["Mood State"] = df["Mood State"].map(mood_map)
+
+cognitive_map = {"Low" : 0 , "Moderate" : 1 , "High" : 2}
+df["Cognitive Load"] = df["Cognitive Load"].map(cognitive_map)
+
+
+# Calculate Z-scores
+df['z_score'] = np.abs(zscore(df['HRV (ms)']))
+
+# Identify outliers
+threshold = 3
+outliers_zscore = df[df['z_score'] > threshold]
+print("Outliers using Z-Score method:\n", outliers_zscore)
+
+#Handling Outliers
+# Calculate mean and standard deviation
+mean_val = np.mean(df['HRV (ms)'])
+std_val = np.std(df['HRV (ms)'])
+
+# Define upper and lower caps
+upper_cap = mean_val + threshold * std_val
+lower_cap = mean_val - threshold * std_val
+
+# Cap the values using numpy.where
+df['HRV (ms)_capped'] = np.where(
+    df['HRV (ms)'] > upper_cap,
+    upper_cap,
+    np.where(
+        df['HRV (ms)'] < lower_cap,
+        lower_cap,
+        df['HRV (ms)']
+    )
+)
+
+print("\nDataFrame with capped values:")
+
+from sklearn.model_selection import train_test_split
+from sklearn.ensemble import RandomForestRegressor # Changed from LinearRegression
+
+# Define features (X) and target (y)
+# Selecting relevant numerical features and the capped HRV as target
+X = df[['GSR (Î¼S)', 'Oxygen Saturation (%)', 'Heart Rate (BPM)', 'Ambient Noise (dB)',
+        'Cognitive Load', 'Psychological State', 'Respiration Rate (BPM)', 'Skin Temp (Â°C)',
+        'Focus Duration (s)', 'Age', 'Educational Level']]
+y = df['HRV (ms)_capped']
+
+# Split the data into training and validation sets (80% train, 20% validation)
+X_train, X_val, y_train, y_val = train_test_split(X, y, test_size=0.2, random_state=42)
+
+# Define the machine learning model (RandomForestRegressor)
+model = RandomForestRegressor(random_state=42)
+
+print(f"Shape of X_train: {X_train.shape}")
+print(f"Shape of y_train: {y_train.shape}")
+print(f"Shape of X_val: {X_val.shape}")
+print(f"Shape of y_val: {y_val.shape}")
+
+# Impute missing values with the mean for both X_train and X_val
+# Calculate means from the training data to avoid data leakage
+for col in X_train.columns:
+    if X_train[col].isnull().any():
+        mean_value = X_train[col].mean()
+        X_train[col].fillna(mean_value, inplace=True)
+        X_val[col].fillna(mean_value, inplace=True)
+
+print("Missing values handled for X_train and X_val.")
+
+# Train the RandomForestRegressor model
+model.fit(X_train, y_train)
+print("Model training complete.")
+
+preds = model.predict(X_val)
+from sklearn.metrics import r2_score, mean_absolute_error
+
+print(f"R-squared: {r2_score(y_val, preds)}")
+print(f"Mean Absolute Error: {mean_absolute_error(y_val, preds)}")
+
+from sklearn.model_selection import GridSearchCV
+
+print("GridSearchCV imported successfully.")
+
+param_grid = {
+    'n_estimators': [100, 200, 300],
+    'max_features': ['auto', 'sqrt', 'log2'],
+    'max_depth': [10, 20, None],
+    'min_samples_leaf': [1, 2, 4]
+}
+
+print("Hyperparameter grid defined.")
+
+grid_search = GridSearchCV(estimator=model, param_grid=param_grid, cv=3, n_jobs=-1, verbose=2, scoring='r2')
+grid_search.fit(X_train, y_train)
+
+print("GridSearchCV completed.")
+print(f"Best parameters found: {grid_search.best_params_}")
+print(f"Best R-squared score found: {grid_search.best_score_}")
+
+param_grid = {
+    'n_estimators': [100, 200, 300],
+    'max_features': ['sqrt', 'log2'],
+    'max_depth': [10, 20, None],
+    'min_samples_leaf': [1, 2, 4]
+}
+
+print("Hyperparameter grid defined without 'auto' for max_features.")
+
+grid_search = GridSearchCV(estimator=model, param_grid=param_grid, cv=3, n_jobs=-1, verbose=2, scoring='r2')
+grid_search.fit(X_train, y_train)
+
+print("GridSearchCV completed with updated parameter grid.")
+print(f"Best parameters found: {grid_search.best_params_}")
+print(f"Best R-squared score found: {grid_search.best_score_}")
+
+try:
+    import xgboost
+except ImportError:
+    !pip install xgboost
+    print("xgboost installed.")
+else:
+    print("xgboost is already installed.")
+
+from xgboost import XGBRegressor
+
+print("XGBRegressor imported successfully.")
+
+xgb_model = XGBRegressor(random_state=42)
+
+print("XGBRegressor model initialized.")
+
+xgb_preds = xgb_model.predict(X_val)
+
+r2_xgb = r2_score(y_val, xgb_preds)
+mae_xgb = mean_absolute_error(y_val, xgb_preds)
+
+print(f"XGBoost Model Evaluation on Validation Set:")
+print(f"R-squared: {r2_xgb}")
+print(f"Mean Absolute Error: {mae_xgb}")
+
+xgb_param_grid = {
+    'n_estimators': [100, 200, 300],
+    'learning_rate': [0.01, 0.1, 0.2],
+    'max_depth': [3, 5, 7],
+    'subsample': [0.7, 0.9, 1.0]
+}
+
+print("Hyperparameter grid for XGBoost defined.")
+
+xgb_grid_search = GridSearchCV(estimator=xgb_model, param_grid=xgb_param_grid, cv=3, n_jobs=-1, verbose=2, scoring='r2')
+xgb_grid_search.fit(X_train, y_train)
+
+print("GridSearchCV for XGBoost completed.")
+print(f"Best parameters found for XGBoost: {xgb_grid_search.best_params_}")
+print(f"Best R-squared score found for XGBoost: {xgb_grid_search.best_score_}")
+
+df['Time'] = pd.to_datetime(df['Time'])
+df['hour_of_day'] = df['Time'].dt.hour
+df['day_of_week'] = df['Time'].dt.dayofweek
+df['day_of_month'] = df['Time'].dt.day
+
+print("Time-based features 'hour_of_day', 'day_of_week', and 'day_of_month' extracted and added to the DataFrame.")
+print(df[['Time', 'hour_of_day', 'day_of_week', 'day_of_month']].head())
+
+
+print(df[['HRV (ms)', 'HRV (ms)_capped']])
